@@ -7,6 +7,16 @@ Walk through a Git diff with an agent without handing over the scroll wheel. Col
 - **Activity:** live notes and clickable cues. A completed finding keeps its original citation and the draft that closed it.
 - **Export:** one standalone HTML file for offline viewing.
 
+## A guided review
+
+This synthetic inventory patch has two blockers and one follow-up. **Review** puts the recommendation, ranked findings, and checks still needed in one view.
+
+![Cold Read Review tab showing three ranked inventory findings, suggested fixes, and before-approval checks](docs/images/review.png)
+
+Click the cue in **Activity** to open **Files** on the line cited by `F-01`. The highlighted comparison rejects an order for exactly the stock on hand. The suggested fix is beside the diff.
+
+![Cold Read Files tab with the cited stock comparison highlighted and the F-01 remediation beside it](docs/images/files.png)
+
 ## Get started
 
 1. Download `git-review-desk.skill` from [the v0.1.0 release](https://github.com/TomOSullivan/git-review-desk/releases/tag/v0.1.0). Import it in a compatible skill host, or copy the [`git-review-desk/`](git-review-desk/) folder into that host's skills directory.
