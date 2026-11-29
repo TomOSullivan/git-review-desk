@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-@@STYLE_HASH@@'; script-src 'sha256-@@SCRIPT_HASH@@'; base-uri 'none'; form-action 'none'">
+<title>Cold Read · Review</title>
+<style>
+:root {
+  color-scheme: dark;
+  --terminal: "Cascadia Mono", "Cascadia Code", Consolas, "Liberation Mono", ui-monospace, monospace;
+  --ink: #111419;
+  --panel: #15191f;
+  --rail-fill: #161a21;
+  --selected: #232b37;
+  --rule: rgb(166 174 187 / 13%);
+  --control-border: #343b46;
+  --text: #e5e8ed;
+  --muted: #b0b8c5;
+  --accent: #9ab9ff;
+  --risk: #ffaaa8;
+  --gutter: 14px;
+  --split: 12px;
+  --side-default: clamp(17rem, 25vw, 31rem);
+  --side-min: 152px;
+  --center-min: 264px;
+  font: 12px/1.65 var(--terminal);
+  font-variant-ligatures: none;
+  background: var(--ink);
+  color: var(--text);
+  --scroll-thumb: #444e5d;
+}
+:root, .scroll-pane, #file-list, .hover-scroll { scrollbar-color: transparent transparent; }
+@media (any-hover: hover) {
+  :root[data-scroll-edge], .scroll-pane:hover, #file-list:hover, .hover-scroll:hover {
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; isolation: isolate; }
+#geometry {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; opacity: .017625; z-index: -1;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scroll-pane:focus-visible { outline-offset: -2px; }
+a { color: var(--accent); }
+p, h1, h2, h3, ul { margin: 0; }
+h2, h3 { font-size: 1rem; line-height: 1.45; }
+.frame { width: 100%; padding-inline: var(--gutter); }
+.skip { position: fixed; left: var(--gutter); top: -80px; padding: 6px; background: var(--panel); z-index: 3; }
+.skip:focus { top: 8px; }
+header { border-bottom: 1px solid var(--rule); }
+.identity { padding-top: 12px; }
+.product { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .12em; }
+h1 { font-size: 17px; line-height: 1.3; margin-block: 3px; overflow-wrap: anywhere; }
+.revision { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+#recommendation {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 3px;
+  margin-top: 10px; padding-block: 10px 7px;
+}
+#recommendation h2 { color: var(--accent); }
+#recommendation-copy { flex: 1 1 40ch; max-width: 96ch; }
+[role=tablist] { display: flex; gap: 6px; margin-top: 4px; }
+[role=tab] {
+  min-inline-size: 10ch; padding: 6px 12px 7px; font-weight: 700;
+  background: var(--panel); border: 1px solid var(--rule); border-bottom-width: 2px;
+  border-radius: 4px 4px 0 0; color: var(--muted);
+}
+[role=tab]:hover { color: var(--text); background: var(--rail-fill); }
+[role=tab][aria-selected=true] {
+  background: var(--selected); border-color: var(--control-border);
+  border-bottom-color: var(--accent); color: var(--text);
+}
+[role=tab] span { color: var(--muted); font-size: 11px; }
+.copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.empty { padding-block: 6px; color: var(--muted); }
+.desk-layout, .file-work { display: grid; min-width: 0; min-height: 0; }
+.desk-layout { gap: 14px; }
+.file-work { gap: 12px; }
+.desk-layout > *, .file-work > * { min-width: 0; min-height: 0; }
+.split {
+  display: none; position: relative; cursor: col-resize; touch-action: none;
+  user-select: none;
+}
+.split::after {
+  content: ""; position: absolute; inset-block: 0; inset-inline-start: 50%;
+  width: 1px; background: var(--accent); opacity: 0; pointer-events: none;
+}
+.split:focus-visible { outline: none; }
+.split:is(:hover, :focus-visible, [data-resizing])::after { opacity: 1; }
+.review-main, .diff-pane, .file-picker { padding-block: 14px 18px; }
+.review-main {
+  container-type: inline-size;
+  --reading-end: clamp(22px, 5cqi, 76px);
+}
+.lead, .finding-detail, .finding > .remedy {
+  padding-inline-end: var(--reading-end);
+}
+.review-main .live-completed { margin-inline-end: var(--reading-end); }
+.lead {
+  padding-block-end: 14px;
+  border-bottom: 1px solid var(--rule);
+}
+#summary-copy { margin-top: 5px; }
+#scope { color: var(--muted); margin-top: 7px; font-size: 11px; }
+.side-panel {
+  background: var(--rail-fill); border: 1px solid var(--rule); padding: 14px;
+}
+.side-panel section:not([hidden]) + section { border-top: 1px solid var(--rule); margin-top: 12px; padding-top: 12px; }
+.side-panel ul { padding-inline-start: 18px; margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
+.side-panel li + li { margin-top: 5px; }
+.findings-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; margin-top: 12px; }
+#priority-counts { color: var(--muted); font-size: 11px; }
+.finding {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-block: 13px; border-bottom: 1px solid var(--rule);
+}
+.finding-detail { display: grid; grid-template-columns: 7ch minmax(0, 1fr); gap: 4px 14px; align-items: start; }
+.finding h3, .fix-entry h3 { margin-bottom: 4px; overflow-wrap: anywhere; }
+.rank { color: var(--muted); font-size: 11px; font-weight: 700; }
+.rank[data-rank=critical], .rank[data-rank=must] { color: var(--risk); }
+.finding-badge { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; }
+.finding-id { color: var(--accent); font-size: 11px; }
+.text-button {
+  background: none; border: 0; padding: 0; color: var(--accent); text-align: left;
+  text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere;
+}
+.source-link { margin-top: 6px; font-size: 11px; }
+.remedy { color: var(--muted); }
+.remedy strong { color: var(--text); }
+.file-picker-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex: none;
+}
+.file-picker input {
+  display: block; width: 100%; min-width: 0; margin-block: 5px 7px;
+  padding: 5px 7px; flex: none;
+  border: 1px solid var(--control-border); background: var(--ink);
+}
+.file-picker input::placeholder { color: var(--muted); opacity: 1; }
+#filter-fixes {
+  display: grid; place-items: center; flex: none; inline-size: 32px; block-size: 28px; padding: 0;
+  background: var(--panel); color: var(--muted); border: 1px solid var(--control-border);
+  border-radius: 3px;
+}
+#filter-fixes:hover { color: var(--text); background: var(--rail-fill); }
+#filter-fixes[aria-pressed=true] { color: #fff; background: #2859ba; border-color: var(--accent); }
+#file-list { overflow: auto; padding: 3px; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.file-choice {
+  width: 100%; display: block; padding: 6px 7px; text-align: left; border: 0;
+  border-left: 2px solid transparent; background: transparent; overflow-wrap: anywhere;
+}
+.file-choice:hover, .file-choice[aria-current=true] { background: var(--selected); }
+.file-choice[aria-current=true] { border-color: var(--accent); }
+.file-choice:not([data-recommended]) { color: var(--muted); }
+.file-choice small { display: block; color: var(--muted); font-size: 11px; }
+.file-choice[data-recommended] .file-recommendations { color: var(--accent); font-weight: 700; }
+#file-title { overflow-wrap: anywhere; margin-bottom: 7px; }
+#return { margin-bottom: 10px; }
+#file-notes p { margin-top: 5px; color: var(--muted); }
+.fix-entry { border-left: 2px solid transparent; border-top: 1px solid var(--rule); margin-top: 8px; padding: 9px 8px; }
+.fix-entry[data-active] { border-left-color: var(--accent); background: var(--selected); }
+.fix-entry:focus-visible { outline-offset: -2px; }
+.fix-entry p { margin-top: 4px; }
+#diff { --diff-inset: clamp(10px, 1.25vw, 22px); border: 1px solid var(--rule); background: var(--ink); min-width: 0; }
+.row {
+  display: grid; grid-template-columns: 2.8rem 2.8rem minmax(0, 1fr);
+  padding-inline: var(--diff-inset); font-size: 11px; line-height: 1.6;
+}
+.row code { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 7px; }
+.row .num { color: var(--muted); text-align: right; padding: 1px 6px; user-select: none; }
+.row.hunk, .row.meta { background: var(--panel); color: var(--muted); }
+.row.add { background: #16251d; color: #cdeed8; }
+.row.remove { background: #2a1c21; color: #f3cece; }
+.row:focus, .row[data-active] { outline: 1px solid var(--accent); outline-offset: -1px; }
+.annotation { padding: 3px var(--diff-inset); border-left: 2px solid var(--rule); background: var(--panel); }
+.annotation button { font-size: 11px; }
+.annotation .finding-badge { margin-inline-end: 7px; }
+#diff .empty { padding: 8px var(--diff-inset); }
+@media (min-width: 691px) {
+  body { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  #workspace { min-height: 0; }
+  [role=tabpanel], .desk-layout { height: 100%; }
+  .desk-layout {
+    --right-pref: var(--review-rail, var(--side-default));
+    --left-reserve: var(--center-min);
+    --right-size: clamp(var(--side-min), var(--right-pref), calc(100% - var(--split) - var(--left-reserve)));
+    grid-template-columns: minmax(0, 1fr) var(--split) var(--right-size);
+    grid-template-rows: minmax(0, 1fr); gap: 0;
+  }
+  #review .desk-layout:has(#checks[hidden]) { grid-template-columns: minmax(0, 1fr); }
+  #files .desk-layout { --right-pref: var(--files-rail, var(--side-default)); }
+  .scroll-pane { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .side-panel { border: 0; }
+  .split:not(#split-picker) { display: block; }
+  .file-picker { display: flex; flex-direction: column; }
+  #file-list { min-height: 0; }
+  .review-main, .diff-pane { padding-inline-end: 6px; }
+}
+@media (min-width: 1000px) {
+  #files .desk-layout { --left-reserve: calc(var(--center-min) + var(--side-min) + var(--split)); }
+  .file-work {
+    --picker-size: clamp(var(--side-min), var(--files-picker, var(--side-default)), calc(100% - var(--split) - var(--center-min)));
+    grid-template-columns: var(--picker-size) var(--split) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr); gap: 0;
+  }
+  #split-picker { display: block; }
+}
+@container (max-width: 42rem) {
+  .finding { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+@media (max-width: 999px) {
+  .file-work { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 0; }
+  .file-picker { padding-bottom: 0; }
+  .file-picker-head, .file-picker input { max-width: 26rem; }
+  #file-list { max-height: min(13rem, 34dvh); }
+}
+@media (max-width: 690px) {
+  :root { --gutter: 10px; }
+  #workspace { padding-bottom: 20px; }
+  .desk-layout, .file-work { grid-template-columns: minmax(0, 1fr); }
+  .file-work { grid-template-rows: auto auto; }
+  .review-main, .diff-pane { padding-bottom: 0; }
+  .row { grid-template-columns: 2.2rem 2.2rem minmax(0, 1fr); }
+}
+@media (max-width: 410px) {
+  .finding-detail { grid-template-columns: minmax(0, 1fr); }
+}
+/* LIVE_CSS */
+</style>
+</head>
+<body>
+<canvas id="geometry" aria-hidden="true"></canvas>
+<a class="skip" href="#workspace">Skip to review</a>
+<header><div class="frame identity">
+  <p class="product">COLD READ</p>
+  <h1 id="title">Review</h1>
+  <p id="revision" class="revision"></p>
+  <section id="recommendation" aria-labelledby="recommendation-title" hidden>
+    <h2 id="recommendation-title">Reviewer recommendation</h2>
+    <p id="recommendation-copy" class="copy"></p>
+  </section>
+  <nav role="tablist" aria-label="Review workspace">
+    <button type="button" id="t-review" role="tab" aria-controls="review" aria-selected="true">Review</button>
+    <button type="button" id="t-files" role="tab" aria-controls="files" aria-selected="false" tabindex="-1">Files <span id="file-count"></span></button>
+  </nav>
+  <!-- LIVE_UI -->
+</div></header>
+<main id="workspace" class="frame" tabindex="-1">
+  <noscript>This local review uses JavaScript for its report and line navigation.</noscript>
+  <section id="review" role="tabpanel" aria-labelledby="t-review" tabindex="0">
+    <div class="desk-layout">
+      <section id="review-main" class="review-main scroll-pane" aria-label="Summary and findings" tabindex="0">
+        <div class="lead">
+          <h2>Summary</h2>
+          <p id="summary-copy" class="copy"></p>
+          <p id="scope"></p>
+        </div>
+        <section aria-labelledby="findings-title">
+          <div class="findings-head"><h2 id="findings-title">Findings</h2><span id="priority-counts"></span></div>
+          <div id="findings"></div>
+        </section>
+      </section>
+      <div id="split-checks" class="split" role="separator" aria-orientation="vertical"
+           aria-controls="checks" aria-label="Resize decision checks" tabindex="0" hidden></div>
+      <aside id="checks" class="side-panel scroll-pane" aria-label="Decision checks and review coverage" tabindex="0" hidden></aside>
+    </div>
+  </section>
+  <section id="files" role="tabpanel" aria-labelledby="t-files" tabindex="0" hidden>
+    <div class="desk-layout">
+      <div class="file-work">
+        <aside id="file-picker" class="file-picker">
+          <div class="file-picker-head">
+            <label for="file-filter">Changed files</label>
+            <button type="button" id="filter-fixes" aria-pressed="false" aria-controls="file-list"
+                    aria-label="Show only files with recommendations" title="Show only files with recommendations">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                   stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false">
+                <path d="M9 5h8M9 10h8M9 15h8"/>
+                <path d="m4.5 7.2 2.8 2.8-2.8 2.8-2.8-2.8z" fill="currentColor" stroke="none"/>
+              </svg>
+            </button>
+          </div>
+          <input type="search" id="file-filter" placeholder="Filter paths" autocomplete="off">
+          <nav id="file-list" aria-label="Files in this patch"></nav>
+        </aside>
+        <div id="split-picker" class="split" role="separator" aria-orientation="vertical"
+             aria-controls="file-picker" aria-label="Resize changed files" tabindex="0"></div>
+        <article id="diff-pane" class="diff-pane scroll-pane" aria-label="Selected file diff" tabindex="0">
+          <button id="return" class="text-button" type="button" hidden>← Back to finding</button>
+          <h2 id="file-title" tabindex="-1"></h2>
+          <div id="diff"></div>
+        </article>
+      </div>
+      <div id="split-fixes" class="split" role="separator" aria-orientation="vertical"
+           aria-controls="remedy-rail" aria-label="Resize file commentary and remediations" tabindex="0"></div>
+      <aside id="remedy-rail" class="side-panel scroll-pane" aria-label="File review notes" tabindex="0">
+        <section id="file-notes" aria-labelledby="notes-title" hidden>
+          <h2 id="notes-title">File commentary</h2>
+          <div id="file-note-copy"></div>
+        </section>
+        <section aria-labelledby="remedy-title">
+          <h2 id="remedy-title">Suggested remediations</h2>
+          <div id="file-fixes"></div>
+        </section>
+      </aside>
+    </div>
+  </section>
+</main>
+<!-- LIVE_FOOTER -->
+<template id="bundle">@@REVIEW_BUNDLE@@</template>
+<script>
+"use strict";
+let data = JSON.parse(document.getElementById("bundle").content.textContent);
+const $ = id => document.getElementById(id);
+const wide = matchMedia("(min-width: 691px)");
+// The document root is hovered everywhere. Reveal its bar only at the right edge.
+const pageRoot = document.documentElement;
+function showPageScrollEdge(event) {
+  pageRoot.toggleAttribute("data-scroll-edge", event.pointerType === "mouse" &&
+    pageRoot.scrollHeight > pageRoot.clientHeight &&
+    event.clientX >= pageRoot.clientWidth - 12);
+}
+addEventListener("pointermove", showPageScrollEdge, { passive: true });
+addEventListener("blur", () => pageRoot.removeAttribute("data-scroll-edge"));
+pageRoot.addEventListener("pointerleave", event => {
+  if (event.clientX < pageRoot.clientWidth || event.clientX >= innerWidth ||
+      event.clientY < 0 || event.clientY >= innerHeight)
+    pageRoot.removeAttribute("data-scroll-edge");
+});
+const names = ["review", "files"];
+const labels = { critical: "Critical", must: "Must", should: "Should", nit: "Nit" };
+let byFile = indexFindings();
+function indexFindings() {
+  const index = new Map(data.files.map(file => [file.id, []]));
+  for (const finding of data.findings) index.get(finding.fileId).push(finding);
+  return index;
+}
+let view = "review", selected = data.findings[0]?.fileId ?? data.files[0]?.id;
+let previous = null, rendered = null, activeFinding = null;
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function button(text, handler, cls) {
+  const node = el("button", text, cls);
+  node.type = "button";
+  node.addEventListener("click", handler);
+  return node;
+}
+function show(name, focus = false) {
+  view = name;
+  for (const key of names) {
+    $(key).hidden = key !== name;
+    const tab = $(`t-${key}`);
+    tab.tabIndex = key === name ? 0 : -1;
+    tab.setAttribute("aria-selected", String(key === name));
+  }
+  if (name === "files") renderFile();
+  refreshSplitters();
+  if (focus) $(`t-${name}`).focus();
+}
+for (const key of names) $(`t-${key}`).onclick = () => show(key, true);
+document.querySelector("[role=tablist]").addEventListener("keydown", e => {
+  if (!e.target.matches("[role=tab]")) return;
+  const i = names.indexOf(view);
+  const next = e.key === "Home" ? 0 : e.key === "End" ? 1 :
+    ["ArrowLeft", "ArrowRight"].includes(e.key) ? 1 - i : -1;
+  if (next >= 0) { e.preventDefault(); show(names[next], true); }
+});
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+function priorityCounts(findings) {
+  return Object.entries(labels).flatMap(([key, label]) => {
+    const n = findings.filter(f => f.priority === key).length;
+    return n ? [`${n} ${key === "nit" && n > 1 ? "Nits" : label}`] : [];
+  }).join(" · ");
+}
+const writeText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+function renderBrief(refreshChecks = true) {
+  writeText("title", data.title);
+  document.title = `Cold Read · ${data.title}`;
+  writeText("revision", `${data.revision} · patch ${data.digest.slice(0, 12)}`);
+  writeText("summary-copy", data.summary);
+  $("recommendation").hidden = !data.recommendation;
+  writeText("recommendation-copy", data.recommendation || "");
+  writeText("scope", `${count(data.files.length, "changed file")} · ${count(data.findings.length, "finding")} · fixed snapshot`);
+  writeText("file-count", String(data.files.length));
+  writeText("priority-counts", priorityCounts(data.findings));
+  if (!refreshChecks) return;
+  const sections = [];
+  for (const [key, label] of [["beforeApproval", "Before approving"], ["checked", "Checked"], ["notChecked", "Not checked"]]) {
+    if (!data[key]?.length) continue;
+    const section = el("section");
+    const list = el("ul");
+    list.append(...data[key].map(text => el("li", text)));
+    section.append(el("h2", label), list);
+    sections.push(section);
+  }
+  $("checks").replaceChildren(...sections);
+  $("split-checks").hidden = $("checks").hidden = !sections.length;
+}
+renderBrief();
+
+// Change only the width preferences on the existing sheet; no inline styles or second sheet.
+const widths = [...document.styleSheets[0].cssRules].find(rule => rule.selectorText === ":root").style;
+const splitters = [
+  { handle: $("split-checks"), key: "--review-rail", sign: -1 },
+  { handle: $("split-picker"), key: "--files-picker", sign: 1 },
+  { handle: $("split-fixes"), key: "--files-rail", sign: -1 }
+];
+function splitMetrics(spec) {
+  const { handle } = spec;
+  if (!handle.offsetWidth) return null;
+  const frame = handle.closest(".desk-layout");
+  const root = getComputedStyle(document.documentElement);
+  const min = parseFloat(root.getPropertyValue("--side-min"));
+  const center = parseFloat(root.getPropertyValue("--center-min"));
+  const width = el => el.getBoundingClientRect().width;
+  const panel = item => $(item.handle.getAttribute("aria-controls"));
+  const occupied = splitters.filter(other => other.handle.closest(".desk-layout") === frame &&
+      other.handle.offsetWidth).reduce((sum, other) =>
+      sum + width(other.handle) + (other === spec ? 0 : width(panel(other))), 0);
+  return { min, max: Math.max(min, Math.floor(frame.clientWidth - occupied - center)), now: width(panel(spec)) };
+}
+function refreshSplitters() {
+  for (const spec of splitters) {
+    const range = splitMetrics(spec);
+    if (!range) continue;
+    const { min, max, now } = range;
+    spec.handle.setAttribute("aria-valuemin", min);
+    spec.handle.setAttribute("aria-valuemax", max);
+    spec.handle.setAttribute("aria-valuenow", Math.min(max, Math.round(now)));
+    spec.handle.setAttribute("aria-valuetext", `${Math.round(now)} pixels`);
+  }
+}
+function resizePane(spec, desired) {
+  const range = splitMetrics(spec);
+  if (!range) return;
+  const px = Math.max(range.min, Math.min(range.max, Math.round(desired)));
+  widths.setProperty(spec.key, `${px}px`);
+  refreshSplitters();
+}
+for (const spec of splitters) {
+  const { handle, sign } = spec;
+  let drag = null;
+  handle.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const range = splitMetrics(spec);
+    if (!range) return;
+    // Let pointer focus use the browser's normal focus-visible behavior.
+    handle.setPointerCapture(event.pointerId);
+    handle.setAttribute("data-resizing", "");
+    drag = { pointer: event.pointerId, x: event.clientX, width: range.now };
+  });
+  handle.addEventListener("pointermove", event => {
+    if (drag?.pointer === event.pointerId)
+      resizePane(spec, drag.width + sign * (event.clientX - drag.x));
+  });
+  const finishDrag = event => {
+    if (drag?.pointer !== event.pointerId) return;
+    drag = null;
+    handle.removeAttribute("data-resizing");
+  };
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+    handle.addEventListener(type, finishDrag);
+  handle.addEventListener("keydown", event => {
+    const range = splitMetrics(spec);
+    if (!range || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const step = (event.shiftKey ? 36 : 12) * sign * (event.key === "ArrowLeft" ? -1 : 1);
+    resizePane(spec, event.key === "Home" ? range.min : event.key === "End" ? range.max : range.now + step);
+  });
+  handle.addEventListener("dblclick", () => {
+    widths.removeProperty(spec.key);
+    refreshSplitters();
+  });
+}
+addEventListener("resize", refreshSplitters);
+refreshSplitters();
+
+function rank(f) {
+  const node = el("span", labels[f.priority], "rank");
+  node.dataset.rank = f.priority;
+  return node;
+}
+function stableFindingId(f) {
+  return f.id.startsWith("F-") ? f.id : "";
+}
+function findingBadge(f) {
+  const badge = el("span", undefined, "finding-badge");
+  badge.append(rank(f));
+  const id = stableFindingId(f);
+  if (id) badge.append(el("span", id, "finding-id"));
+  return badge;
+}
+function citationLabel(f) {
+  return `${f.file}:${f.line}${f.side === "old" ? " (old)" : ""}`;
+}
+function reveal(pane, target, center = false) {
+  if (!wide.matches) {
+    target.scrollIntoView({ block: center ? "center" : "nearest" });
+    return;
+  }
+  const box = target.getBoundingClientRect(), viewport = pane.getBoundingClientRect();
+  if (center)
+    pane.scrollTop += box.top - viewport.top - (viewport.height - box.height) / 2;
+  else if (box.top < viewport.top || box.bottom > viewport.bottom)
+    pane.scrollTop += box.top - viewport.top - 12;
+}
+function mark(f) {
+  activeFinding = f;
+  for (const node of document.querySelectorAll("#diff [data-active], #file-fixes [data-active]"))
+    node.removeAttribute("data-active");
+  if (f) {
+    $(f.anchor)?.setAttribute("data-active", "");
+    const fix = $(`fix-${f.id}`);
+    fix?.setAttribute("data-active", "");
+    if (fix && wide.matches) reveal($("remedy-rail"), fix);
+  }
+}
+function jump(f, focus = true) {
+  mark(f);
+  const row = $(f.anchor);
+  if (focus) row.focus({ preventScroll: true });
+  reveal($("diff-pane"), row, true);
+}
+function renderFindings() {
+  const findings = data.findings.map(f => {
+    const item = el("article", undefined, "finding");
+    const detail = el("div", undefined, "finding-detail");
+    const body = el("div");
+    const fix = el("p", undefined, "remedy copy");
+    fix.append(el("strong", "Suggested fix: "), document.createTextNode(f.remediation));
+    const source = button(citationLabel(f), () => {
+      previous = { source, pageScroll: window.scrollY, reviewScroll: $("review-main").scrollTop };
+      selected = f.fileId;
+      $("file-filter").value = "";
+      $("return").hidden = false;
+      show("files");
+      jump(f);
+    }, "text-button source-link");
+    source.id = `cite-${f.id}`;
+    body.append(el("h3", f.title), el("p", f.failure, "copy"), source);
+    detail.append(findingBadge(f), body);
+    item.append(detail, fix);
+    return item;
+  });
+  $("findings").replaceChildren(...(findings.length ? findings : [
+    el("p", "No findings were reported for this snapshot. That is not an approval.", "empty")
+  ]));
+}
+renderFindings();
+$("return").onclick = () => {
+  const remembered = previous;
+  previous = null;
+  $("return").hidden = true;
+  show("review", true);
+  if (remembered) {
+    remembered.source.focus({ preventScroll: true });
+    $("review-main").scrollTop = remembered.reviewScroll;
+    window.scrollTo(0, remembered.pageScroll);
+  }
+};
+function listFiles() {
+  const query = $("file-filter").value.trim().toLowerCase();
+  const onlyFixes = $("filter-fixes").getAttribute("aria-pressed") === "true";
+  const list = $("file-list");
+  const scroll = list.scrollTop;
+  const eligible = onlyFixes ? data.files.filter(file => byFile.get(file.id).length > 0) : data.files;
+  const choices = eligible.filter(file => file.path.toLowerCase().includes(query)).map(file => {
+    const choice = button(file.path, () => {
+      if (selected !== file.id) { selected = file.id; activeFinding = null; }
+      renderFile();
+      list.querySelector("[aria-current=true]")?.focus({ preventScroll: true });
+      if (!wide.matches) $("file-title").focus();
+    }, "file-choice");
+    choice.setAttribute("aria-current", String(file.id === selected));
+    const recommendations = byFile.get(file.id);
+    choice.toggleAttribute("data-recommended", recommendations.length > 0);
+    const stats = el("small", `+${file.plus} −${file.minus}`);
+    const breakdown = priorityCounts(recommendations);
+    if (breakdown)
+      stats.append(document.createTextNode(" · "), el("span", breakdown, "file-recommendations"));
+    choice.append(stats);
+    return choice;
+  });
+  const empty = onlyFixes && !eligible.length ? "No files with recommendations." : "No matching files.";
+  list.replaceChildren(...(choices.length ? choices : [el("p", empty, "empty")]));
+  list.scrollTop = scroll;
+}
+$("file-filter").oninput = listFiles;
+$("filter-fixes").onclick = event => {
+  const toggle = event.currentTarget;
+  toggle.setAttribute("aria-pressed", toggle.getAttribute("aria-pressed") === "true" ? "false" : "true");
+  listFiles();
+};
+function renderNotes(file) {
+  $("file-notes").hidden = !file?.notes?.length;
+  $("file-note-copy").replaceChildren(...(file?.notes || []).map(note => el("p", note, "copy")));
+}
+function renderFile() {
+  listFiles();
+  const file = data.files.find(f => f.id === selected);
+  if (!file) {
+    $("file-title").textContent = "No changed files";
+    $("diff").replaceChildren();
+    renderNotes(null);
+    rendered = null;
+    $("file-fixes").replaceChildren(el("p", "No file to review in this patch.", "empty"));
+    return;
+  }
+  if (rendered === file.id) return;
+  rendered = file.id;
+  $("file-title").textContent = file.path;
+  renderNotes(file);
+  const lines = document.createDocumentFragment();
+  const notes = new Map();
+  const fixes = byFile.get(file.id).map(f => {
+    const entries = notes.get(f.anchor) || [];
+    entries.push(f);
+    notes.set(f.anchor, entries);
+    const fix = el("article", undefined, "fix-entry");
+    fix.id = `fix-${f.id}`;
+    fix.tabIndex = -1;
+    fix.append(findingBadge(f), el("h3", f.title), el("p", f.remediation, "copy"),
+      button(`Show ${f.side === "old" ? "removed" : "added"} line ${f.line}`, () => jump(f), "text-button source-link"));
+    return fix;
+  });
+  $("file-fixes").replaceChildren(...(fixes.length ? fixes : [el("p", "No remediation was suggested for this file.", "empty")]));
+  $("diff-pane").scrollTop = 0;
+  $("remedy-rail").scrollTop = 0;
+  if (file.metadata.length) lines.append(el("p", file.metadata.join("\n"), "empty copy"));
+  for (const row of file.rows) {
+    const line = el("div", undefined, `row ${row.kind}`);
+    line.id = row.id;
+    if (notes.has(row.id)) line.tabIndex = -1;
+    line.append(el("span", row.old ?? "", "num"), el("span", row.new ?? "", "num"), el("code", row.text));
+    lines.append(line);
+    for (const f of notes.get(row.id) || []) {
+      const note = el("aside", undefined, "annotation");
+      const link = button(`Fix: ${f.title}`, () => {
+        mark(f);
+        const fix = $(`fix-${f.id}`);
+        fix.focus({ preventScroll: true });
+          if (!wide.matches) reveal($("remedy-rail"), fix);
+      }, "text-button");
+      note.append(findingBadge(f), link);
+      lines.append(note);
+    }
+  }
+  if (!file.rows.length && !file.metadata.length) lines.append(el("p", "No text hunk in this patch.", "empty"));
+  $("diff").replaceChildren(lines);
+  mark(activeFinding?.fileId === file.id ? activeFinding : null);
+}
+
+// Flat interlocking triangles. One thin line pass; no images, textures, or 3D projection.
+(() => {
+  const canvas = $("geometry");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  let gl = null, timer = null, render = () => {};
+  const stop = () => { if (timer !== null) clearInterval(timer); timer = null; };
+  function sync() {
+    stop();
+    if (document.hidden || !gl || gl.isContextLost()) return;
+    render(motion.matches ? 0 : performance.now() / 1000);
+    if (!motion.matches) timer = setInterval(() => render(performance.now() / 1000), 80);
+  }
+  function init() {
+    try {
+      gl = canvas.getContext("webgl", {
+        alpha: true, depth: false, stencil: false, premultipliedAlpha: false, powerPreference: "low-power"
+      });
+      if (!gl) return;
+      const shader = (type, source) => {
+        const item = gl.createShader(type);
+        gl.shaderSource(item, source);
+        gl.compileShader(item);
+        if (!gl.getShaderParameter(item, gl.COMPILE_STATUS)) throw new Error("Triangle shader unavailable");
+        return item;
+      };
+      const vs = shader(gl.VERTEX_SHADER, `
+        attribute vec2 point;
+        attribute float strength;
+        uniform vec2 size, drift;
+        varying mediump float ink;
+        void main() {
+          ink = strength;
+          gl_Position = vec4((point + drift) * 2.0 / size - 1.0, 0.0, 1.0);
+        }`);
+      const fs = shader(gl.FRAGMENT_SHADER, `precision mediump float;
+        varying mediump float ink;
+        void main() { gl_FragColor = vec4(.55, .65, .81, ink); }`);
+      const program = gl.createProgram();
+      gl.attachShader(program, vs); gl.attachShader(program, fs); gl.linkProgram(program);
+      gl.deleteShader(vs); gl.deleteShader(fs);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error("Triangle weave unavailable");
+      gl.useProgram(program);
+      const vertices = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+      for (const [name, length, offset] of [["point", 2, 0], ["strength", 1, 8]]) {
+        const slot = gl.getAttribLocation(program, name);
+        gl.enableVertexAttribArray(slot);
+        gl.vertexAttribPointer(slot, length, gl.FLOAT, false, 12, offset);
+      }
+      const size = gl.getUniformLocation(program, "size"), drift = gl.getUniformLocation(program, "drift");
+      let meshWidth = 0, meshHeight = 0, vertexCount = 0;
+      function weave(w, h) {
+        const pitch = Math.min(176, Math.max(119, w * .2));
+        const rise = pitch * Math.sqrt(3) / 2;
+        const points = [];
+        const edge = (x1, y1, x2, y2, ink) => points.push(x1, y1, ink, x2, y2, ink);
+        const triangle = (left, right, base, apex, ink) => {
+          const middle = (left + right) / 2;
+          edge(left, base, right, base, ink);
+          edge(left, base, middle, apex, ink);
+          edge(right, base, middle, apex, ink);
+        };
+        for (let row = -2; row <= Math.ceil(h / rise) + 1; row++) {
+          for (let col = -2; col <= Math.ceil(w / pitch) + 1; col++) {
+            const x = (col + (row & 1) / 2) * pitch, y = row * rise;
+            triangle(x, x + pitch, y, y + rise, .56);
+            // Counter-running triangles cross the lattice and tie adjacent cells together.
+            if ((row + 2 * col) % 4 === 0)
+              triangle(x + .09 * pitch, x + .91 * pitch, y + .60 * rise, y - .22 * rise, 1);
+          }
+        }
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
+        vertexCount = points.length / 3;
+      }
+      gl.clearColor(0, 0, 0, 0);
+      render = time => {
+        const down = Math.min(1, 1920 / innerWidth, 1080 / innerHeight);
+        const w = Math.max(1, Math.round(innerWidth * down)), h = Math.max(1, Math.round(innerHeight * down));
+        if (meshWidth !== w || meshHeight !== h) {
+          canvas.width = w; canvas.height = h;
+          meshWidth = w; meshHeight = h;
+          gl.viewport(0, 0, w, h);
+          gl.uniform2f(size, w, h);
+          weave(w, h);
+        }
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.uniform2f(drift, 18 * Math.sin(time * .12), 12 * Math.sin(time * .15 + .5));
+        gl.drawArrays(gl.LINES, 0, vertexCount);
+      };
+      sync();
+    } catch {
+      stop();
+      gl = null;
+    }
+  }
+  canvas.addEventListener("webglcontextlost", event => { event.preventDefault(); stop(); });
+  canvas.addEventListener("webglcontextrestored", init);
+  addEventListener("resize", sync);
+  document.addEventListener("visibilitychange", sync);
+  motion.addEventListener("change", sync);
+  init();
+})();
+/* LIVE_SCRIPT */
+</script>
+</body>
+</html>

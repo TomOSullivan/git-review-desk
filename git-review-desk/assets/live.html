@@ -1,0 +1,19 @@
+<footer id="live-toolbar" class="frame" aria-labelledby="live-heading">
+  <div id="live-grip" role="separator" aria-label="Resize activity panel"
+       aria-orientation="horizontal" aria-controls="live-activity" tabindex="0"></div>
+  <div id="live-meta">
+    <strong id="live-heading">Activity <span id="live-status">· Connecting</span></strong>
+    <div id="live-options">
+      <button type="button" id="live-options-button" aria-label="Activity options"
+              aria-expanded="false" aria-controls="live-options-panel">⋯</button>
+      <div id="live-options-panel" hidden>
+        <button id="live-follow" type="button" aria-pressed="false">
+          Follow cues <span id="live-follow-state" aria-hidden="true">Off</span>
+        </button>
+      </div>
+    </div>
+  </div>
+  <div id="live-activity" class="hover-scroll" role="log" aria-label="Reviewer notes and navigation" aria-relevant="additions" tabindex="0">
+    <p id="live-empty">No review activity yet.</p>
+  </div>
+</footer>
